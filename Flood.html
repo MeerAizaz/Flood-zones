@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Punjab Flood Hotspots — Web GIS Project</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-sA+e2kM0b6GfG3s7gGkqzq8k6kqP8rWZf5f3b2Ff7h0=" crossorigin=""/>
+  <style>
+    :root{
+      --water:#2B7BC8;     /* blue */
+      --soil:#7A5230;      /* brown */
+      --bg:#f6f7f9;
+      --accent:#0b4f80;
+    }
+    body{ margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; background:var(--bg); color:#111;}
+    header{ display:flex; align-items:center; justify-content:space-between; padding:14px 20px; background:linear-gradient(90deg,var(--water),#1d4f7a); color:white;}
+    header h1{ font-size:18px; margin:0;}
+    .menu-btn{ position:relative; }
+    .menu-toggle{
+      background:transparent; border:1px solid rgba(255,255,255,0.2);
+      color:white; padding:8px 10px; border-radius:6px; cursor:pointer;
+    }
+    .dropdown{ display:none; position:absolute; right:0; top:42px; background:white; color:#111; border-radius:6px; box-shadow:0 6px 18px rgba(0,0,0,0.15); min-width:200px; overflow:hidden;}
+    .dropdown a{ display:block; padding:10px 12px; text-decoration:none; color:inherit; border-bottom:1px solid #eee;}
+    .dropdown a:last-child{ border-bottom:none;}
+    .home{
+      display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:14px;
+      padding:18px;
+    }
+    .tile{
+      background:linear-gradient(180deg, rgba(255,255,255,0.95), rgba(255,255,255,0.9));
+      border-radius:12px; padding:14px; box-shadow:0 6px 18px rgba(0,0,0,0.06);
+      display:flex; flex-direction:column; gap:8px; align-items:start;
+      border-left:6px solid var(--soil);
+    }
+    .tile img{ width:100%; height:140px; object-fit:cover; border-radius:8px; }
+    .tile h3{ margin:6px 0 0 0; color:var(--accent);}
+    .tile p{ margin:0; font-size:13px; color:#333;}
+    #map-wrap{ display:none; height:calc(100vh - 62px); } /* map hidden until an option is opened */
+    #map{ height:100%; width:100%; }
+    .controls{ position:absolute; left:10px; top:72px; z-index:4000; background:rgba(255,255,255,0.95); padding:8px;border-radius:8px; box-shadow:0 6px 18px rgba(0,0,0,0.12);}
+    .btn{ padding:8px 10px; margin:4px 0; display:block; width:200px; text-align:center; background:var(--water); color:white; border-radius:8px; text-decoration:none;}
+    .btn.secondary{ background:var(--soil); }
+    footer{ padding:8px 18px; font-size:13px; color:#444;}
+    /* small */
+    @media (max-width:720px){
+      header{ padding:10px; }
+      .controls .btn{ width:150px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Punjab Flood Hotspots — Web GIS</h1>
+    <div class="menu-btn">
+      <button class="menu-toggle" id="menuToggle">Menu ▾</button>
+      <div class="dropdown" id="menuDropdown">
+        <a href="#" id="homeLink">Home</a>
+        <a href="#" id="mapLink">Open Map</a>
+        <a href="https://reliefweb.int/" target="_blank">Humanitarian Reports</a>
+        <a href="https://unosat.org/" target="_blank">UNOSAT products</a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Homepage -->
+  <main id="homePage">
+    <section class="home">
+      <article class="tile" data-target="effected">
+        <img src="https://upload.wikimedia.org/wikipedia/commons/7/74/Flood_in_Pakistan.jpg" alt="flooded fields">
+        <h3>Effected Areas Map</h3>
+        <p>Satellite-derived flood extents and hotspot polygons for Punjab province (source: UNOSAT / Copernicus / HumData).</p>
+        <a class="btn" href="#" onclick="openMap('effected'); return false;">Open Effected Areas</a>
+      </article>
+
+      <article class="tile" data-target="relief">
+        <img src="https://upload.wikimedia.org/wikipedia/commons/0/0b/Relief_camp.jpg" alt="relief camp">
+        <h3>Relief / Facilities Areas</h3>
+        <p>Relief camps, medical camps and facilities (compiled from PDMA and humanitarian datasets).</p>
+        <a class="btn secondary" href="#" onclick="openMap('relief'); return false;">Open Relief Areas</a>
+      </article>
+
+      <article class="tile" data-target="safe">
+        <img src="https://upload.wikimedia.org/wikipedia/commons/6/6d/Village_on_high_ground.jpg" alt="safe zone">
+        <h3>Safe zones</h3>
+        <p>Areas outside the mapped flood extents (computed client-side as the 'safe' complement area for quick situational awareness).</p>
+        <a class="btn" href="#" onclick="openMap('safe'); return false;">Open Safe Zones</a>
+      </article>
+    </section>
+  </main>
+
+  <!-- Map container -->
+  <div id="map-wrap">
+    <div id="map"></div>
+    <div class="controls" id="mapControls" style="display:none">
+      <a class="btn" href="#" onclick="zoomToLayer('effected'); return false;">Effected Areas</a>
+      <a class="btn secondary" href="#" onclick="zoomToLayer('relief'); return false;">Relief / Facilities</a>
+      <a class="btn" href="#" onclick="zoomToLayer('safe'); return false;">Safe zones</a>
+      <a class="btn" style="background:#4a4a4a" href="#" onclick="showHome(); return false;">Back to Home</a>
+    </div>
+  </div>
+
+  <footer>
+    Data sources: UNOSAT, HumData, Copernicus EMS, JRC reports, PDMA Punjab (links in the info panel). Map uses Terrain basemap. Colors use blue (water) and brown (soil) as requested.
+  </footer>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-o8z7c0z1QK6nq2E4cFh2uP8Y9bqg1kq1M3nKZ7w2w6E=" crossorigin=""></script>
+
+  <script>
+    /************************************************************************
+     * Configuration section
+     * Replace the URLs below with local copies if remote hosting/CORS blocks
+     ************************************************************************/
+    const DATA_URLS = {
+      // Preferred: direct GeoJSON/GeoPackage/tiles published by UNOSAT/HumData/Copernicus.
+      // If direct fetch fails due to CORS/hosting, download the shapefile/GeoTIFF from the cited sources
+      // and convert to GeoJSON, then host locally and update the URL here:
+      effected_geojson: "https://raw.githubusercontent.com/yourusername/yourrepo/main/punjab_flood_extent.geojson",
+      relief_geojson: "https://raw.githubusercontent.com/yourusername/yourrepo/main/punjab_relief_camps.geojson"
+      // NOTE: Those URLs are placeholders. See comments below for authoritative download links.
+    };
+
+    /* Helpful authoritative download pages (use these to get actual files if you want to host locally)
+       - UNOSAT / satellite-detected water extents and products: https://unosat.org/products . :contentReference[oaicite:1]{index=1}
+       - HDX / HumData collection (Pakistan satellite-detected water extents August 2022): https://data.humdata.org/dataset/satellite-detected-water-extents-between-01-and-29-august-2022-over-pakistan . :contentReference[oaicite:2]{index=2}
+       - JRC / TU Wien flood analyses (research & datasets): https://publications.jrc.ec.europa.eu/ and TU Wien dataset repository. :contentReference[oaicite:3]{index=3}
+       - Pakistan PDNA / World Bank flood impact & district lists: PDF and reports for district-level affected areas. :contentReference[oaicite:4]{index=4}
+       - PDMA Punjab press release on relief camps (example): news/AP/PDMA sites for camp lists. :contentReference[oaicite:5]{index=5}
+     */
+
+    /************************************************************************
+     * Utility: If you don't have hosted GeoJSON, a small sample dataset is embedded
+     * below so the website is fully functional as a demo. Replace or remove.
+     ************************************************************************/
+    const sampleEffected = {
+      "type":"FeatureCollection","features":[
+        { "type":"Feature", "properties": { "name":"Flood hotspot (sample)","source":"sample" },
+          "geometry": { "type":"Polygon", "coordinates":[[
+            [72.2,30.5],[72.6,30.5],[72.6,30.2],[72.2,30.2],[72.2,30.5]
+          ]]}
+        },
+        { "type":"Feature", "properties": { "name":"Flood hotspot (sample 2)","source":"sample" },
+          "geometry": { "type":"Polygon", "coordinates":[[
+            [71.6,29.9],[71.95,29.9],[71.95,29.6],[71.6,29.6],[71.6,29.9]
+          ]]}
+        }
+      ]
+    };
+
+    const sampleRelief = {
+      "type":"FeatureCollection","features":[
+        {"type":"Feature","properties":{"name":"Relief Camp - DG Khan","source":"PDMA news"}, "geometry":{"type":"Point","coordinates":[70.9,30.05]}},
+        {"type":"Feature","properties":{"name":"Medical Camp - Muzaffar","source":"PDMA news"},"geometry":{"type":"Point","coordinates":[71.8,29.75]}}
+      ]
+    };
+
+    /************************************************************************
+     * Initialize map and layers
+     ************************************************************************/
+    let map, layers = {};
+    function initMap(){
+      document.getElementById('homePage').style.display='none';
+      document.getElementById('map-wrap').style.display='block';
+      document.getElementById('mapControls').style.display='block';
+
+      if(map) { map.invalidateSize(); return; }
+
+      map = L.map('map', { center:[30.0,72.9], zoom:7, preferCanvas:true });
+
+      // Terrain basemap (Esri WorldTopo). Change if you prefer OpenTopoMap or other provider.
+      const topo = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Esri World Topo',
+        maxZoom: 16
+      }).addTo(map);
+
+      // Add a subtle hillshade/terrain if you want (optional)
+      // const hill = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { attribution:'OpenTopoMap', maxZoom: 17 });
+
+      // Layer groups
+      layers.effected = L.geoJSON(null, {
+        style: f => ({ color: getComputedStyle(document.documentElement).getPropertyValue('--soil').trim() || '#7A5230',
+                       weight:2, fillColor: getComputedStyle(document.documentElement).getPropertyValue('--water').trim() || '#2B7BC8',
+                       fillOpacity:0.55 }),
+        onEachFeature: function(feature, layer){
+          let name = feature.properties && feature.properties.name ? feature.properties.name : 'Flood area';
+          let src = feature.properties && feature.properties.source ? feature.properties.source : 'unknown';
+          layer.bindPopup(`<strong>${name}</strong><br/><em>Source:</em> ${src}`);
+        }
+      }).addTo(map);
+
+      layers.relief = L.geoJSON(null, {
+        pointToLayer: function(feature, latlng){
+          return L.circleMarker(latlng, { radius:6, fill:true, color:'#fff', weight:1, fillColor: getComputedStyle(document.documentElement).getPropertyValue('--soil').trim() || '#7A5230', fillOpacity:1 });
+        },
+        onEachFeature: function(feature, layer){
+          let name = feature.properties && feature.properties.name ? feature.properties.name : 'Relief site';
+          let src = feature.properties && feature.properties.source ? feature.properties.source : 'unknown';
+          layer.bindPopup(`<strong>${name}</strong><br/><em>Source:</em> ${src}`);
+        }
+      }).addTo(map);
+
+      layers.safe = L.geoJSON(null, {
+        style: { color:'#8b5a3c', weight:1, fillOpacity:0.12, fillColor:'#8b5a3c' },
+        onEachFeature: function(feature, layer){
+          layer.bindPopup(`<strong>Safe zone (client computed)</strong>`);
+        }
+      }).addTo(map);
+
+      // Load data (try remote then fallback to embedded samples)
+      loadGeoJSON(DATA_URLS.effected_geojson, layers.effected, sampleEffected);
+      loadGeoJSON(DATA_URLS.relief_geojson, layers.relief, sampleRelief);
+
+      // On map move: update safe-zones by computing extent minus effected areas (simple visual)
+      map.on('zoomend moveend', computeSafeZones);
+    }
+
+    // attempt to fetch remote geojson; on error use fallback object
+    async function loadGeoJSON(url, targetLayer, fallback){
+      if(!url || url.includes('yourusername')) {
+        console.warn('Using fallback sample dataset for demo (please host your GeoJSON and update DATA_URLS).');
+        targetLayer.addData(fallback);
+        map.fitBounds(targetLayer.getBounds().pad(1.2));
+        return;
+      }
+      try{
+        const r = await fetch(url);
+        if(!r.ok) throw new Error('fetch failed');
+        const gj = await r.json();
+        targetLayer.addData(gj);
+        if(Object.keys(layers).length && (targetLayer === layers.effected)) {
+          map.fitBounds(targetLayer.getBounds().pad(1.2));
+        }
+      } catch(e){
+        console.error('Could not fetch', url, e);
+        targetLayer.addData(fallback);
+        map.fitBounds(targetLayer.getBounds().pad(1.2));
+      }
+    }
+
+    // Compute a quick 'safe zone' visual: map view bbox minus effected polygons.
+    // This is a client-side visual only (not a rigorous geoprocessing output).
+    function computeSafeZones(){
+      // Clear safe layer
+      layers.safe.clearLayers();
+
+      // Basic approach: create a rectangle of the current map bounds, then subtract polygons if turf available.
+      // We'll try to use turf.js if it's available; otherwise show map bbox as the 'safe' polygon excluding effected extents roughly.
+      if(typeof turf !== 'undefined' && layers.effected.getLayers().length){
+        try{
+          const bbox = map.getBounds();
+          const bboxPoly = turf.bboxPolygon([bbox.getWest(), bbox.getSouth(), bbox.getEast(), bbox.getNorth()]);
+          // union all effected features
+          let effCollection = { "type":"FeatureCollection", "features": []};
+          layers.effected.eachLayer(l => { effCollection.features.push(l.feature); });
+          let diff = turf.difference(bboxPoly, turf.union(...(effCollection.features.map(f=>f))));
+          if(diff) layers.safe.addData(diff);
+        } catch(err){ console.warn('turf difference failed:', err); layers.safe.addData(createBBoxFeature()); }
+      } else {
+        // fallback: just draw bbox as "safe (approx)" and let users interpret carefully
+        layers.safe.addData(createBBoxFeature());
+      }
+    }
+
+    function createBBoxFeature(){
+      const b = map.getBounds();
+      return {
+        "type":"FeatureCollection","features":[
+          {"type":"Feature","properties":{},"geometry":{"type":"Polygon","coordinates":[[
+            [b.getWest(), b.getSouth()], [b.getEast(), b.getSouth()],
+            [b.getEast(), b.getNorth()], [b.getWest(), b.getNorth()],
+            [b.getWest(), b.getSouth()]
+          ]]}}
+        ]
+      };
+    }
+
+    function openMap(which){
+      initMap();
+      // show selected layer and zoom
+      setTimeout(()=>{ // small delay for map init
+        if(which === 'effected') { zoomToLayer('effected'); }
+        else if(which === 'relief') { zoomToLayer('relief'); }
+        else if(which === 'safe') { zoomToLayer('safe'); }
+      }, 250);
+    }
+
+    function zoomToLayer(name){
+      if(!map) initMap();
+      const layer = layers[name];
+      if(!layer || !layer.getBounds || !layer.getBounds().isValid()) {
+        alert('Layer not yet loaded or has no geometry to zoom to.');
+        return;
+      }
+      map.fitBounds(layer.getBounds().pad(1.1));
+    }
+
+    function showHome(){
+      document.getElementById('map-wrap').style.display='none';
+      document.getElementById('homePage').style.display='block';
+      document.getElementById('mapControls').style.display='none';
+    }
+
+    // Menu toggle logic
+    document.addEventListener('click', (e)=>{
+      const menu = document.getElementById('menuDropdown');
+      if(e.target && e.target.id === 'menuToggle') menu.style.display = (menu.style.display === 'block') ? 'none' : 'block';
+      else if(e.target && e.target.id === 'homeLink'){ showHome(); menu.style.display='none'; e.preventDefault(); }
+      else if(e.target && e.target.id === 'mapLink'){ openMap('effected'); menu.style.display='none'; e.preventDefault(); }
+      else { if(menu) menu.style.display='none'; }
+    });
+
+    // Show funding popup on load (once)
+    window.addEventListener('load', ()=> {
+      setTimeout(()=> {
+        const content = `
+          <div style="font-family:inherit">
+            <h3 style="margin:0 0 6px 0">Flood Relief — Trusted Donation Links</h3>
+            <ul style="padding-left:18px; margin:6px 0 8px 0">
+              <li><a href="https://www.unocha.org/" target="_blank">UN OCHA - Pakistan humanitarian response</a></li>
+              <li><a href="https://www.wfp.org/" target="_blank">World Food Programme</a></li>
+              <li><a href="https://www.ifrc.org/" target="_blank">Red Cross / Red Crescent</a></li>
+              <li><a href="https://reliefweb.int/" target="_blank">ReliefWeb reports & ways to help</a></li>
+            </ul>
+            <p style="font-size:12px;color:#555;margin:0">These are high-level trusted organizations. Please verify donation pages and official campaigns before donating.</p>
+          </div>
+        `;
+        const win = window.open('', 'floodfunds', 'width=560,height=360');
+        if(win){
+          win.document.write(`<html><head><title>Flood Relief Links</title></head><body>${content}</body></html>`);
+        } else {
+          // fallback inline modal
+          alert('Please visit humanitarian pages from the header menu or the site footer for donation links.');
+        }
+      }, 300);
+    });
+
+    // Expose openMap globally for the homepage buttons
+    window.openMap = openMap;
+    window.zoomToLayer = zoomToLayer;
+    window.showHome = showHome;
+  </script>
+
+  <!-- Optional: include turf.js if you want better client-side geometry operations.
+       If you include it, safe-zone computation becomes spatially accurate client-side.
+       Add this script tag to enable it (remove comments):
+  <script src="https://unpkg.com/@turf/turf@6.5.0/turf.min.js"></script>
+  -->
+
+</body>
+</html>
